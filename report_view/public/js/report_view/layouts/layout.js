@@ -23,8 +23,10 @@ import { esc, fmt_int } from "../util.js";
 import { TreeLevel } from "../components/tree_level.js";
 
 export const LAYOUTS = ["a", "c"];
-// the rows a Statement draws at their full height; beyond them its body scrolls
-const STATEMENT_MAX_ROWS = 1500;
+// the rows a Statement draws at their full height, every row in the page; a longer one is
+// as tall as the screen and scrolls itself, the table drawing only the rows on screen (a
+// statement of 1,200 rows drawn whole stopped the browser: the owner, 2026-11-29)
+const STATEMENT_WHOLE_ROWS = 200;
 // the cards of the Statement on a phone
 const CARD_ROWS = 500;
 // a ledger's default columns: what tells a row apart, then the numbers
@@ -98,26 +100,6 @@ export class TrialLayout {
 		}
 		// the first column: the row's details, then its number (views/grid_view.js details_lead)
 		page.grid.row_numbers = true;
-		// on the Statement the table stands at its full height in the page: the wheel scrolls the
-		// page (Desk's .main-section), not the table, which would keep it for itself
-		page.$(".rv-grid").addEventListener(
-			"wheel",
-			(e) => {
-				if (page.state?.mode !== "statement" || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
-				// a whole statement passes the wheel to the page itself (the owner: the scroll
-				// was slow and shook when moved here by hand)
-				if (page.root.classList.contains("rv-stmt-whole")) return;
-				if ((page.grid.body_rows || 0) > STATEMENT_MAX_ROWS) return;
-				// the table's scroll does not chain to the page (overscroll-behavior): the page's
-				// scroller is moved here
-				const scroller = page.root.closest(".main-section") || document.scrollingElement;
-				e.stopPropagation();
-				e.preventDefault();
-				const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? scroller.clientHeight : 1;
-				scroller.scrollBy({ top: e.deltaY * unit, left: 0 });
-			},
-			{ capture: true, passive: false }
-		);
 		// on the Statement, a click on a report row opens its details (the drawer or dialog)
 		page.$(".rv-grid").addEventListener("click", (e) => {
 			if (page.state?.mode !== "statement") return;
@@ -580,8 +562,9 @@ export class TrialLayout {
 		}
 		const grid = page.grid;
 		// the whole statement stands in the page (rv_layouts.css): the browser scrolls it with
-		// the page, smoothly, and its column titles stick by CSS; a very long one scrolls itself
-		root.classList.toggle("rv-stmt-whole", (grid.body_rows || 0) <= STATEMENT_MAX_ROWS);
+		// the page, smoothly, and its column titles stick by CSS; a long one scrolls itself
+		const whole = (grid.body_rows || 0) <= STATEMENT_WHOLE_ROWS;
+		root.classList.toggle("rv-stmt-whole", whole);
 		const widths = grid.model ? grid.size_widths() : [];
 		if (!widths.length) return;
 		// the widths of the model, or what the table drew when its cells made a column wider
@@ -596,15 +579,28 @@ export class TrialLayout {
 		} else {
 			root.classList.add("rv-stmt-sized");
 		}
+		if (!whole) {
+			// the whole sheet on the screen, its head and totals too, the page at its top: the
+			// table draws the rows that fit and the next ones as it scrolls (vh follows a
+			// resized window)
+			const scroller = root.closest(".main-section") || document.scrollingElement;
+			const page_scroll = scroller === document.scrollingElement;
+			const view_top = page_scroll ? 0 : scroller.getBoundingClientRect().top;
+			const view_h = page_scroll ? window.innerHeight : scroller.clientHeight;
+			const body = root.querySelector(".rv-body");
+			const top = body ? body.getBoundingClientRect().top - view_top + scroller.scrollTop : 0;
+			const room = Math.round(window.innerHeight - (view_h - top - 24));
+			root.style.setProperty("--rv-stmt-h", `max(360px, calc(100vh - ${room}px))`);
+			return;
+		}
 		const rows = grid.body_rows || 0;
 		const foot = 2;
-		// every row on the sheet, the totals after them, no scroll bar of its own; a very long
-		// report keeps its own scroll (the table draws only the rows on screen)
+		// every row on the sheet, the totals after them, no scroll bar of its own
 		// a row as drawn: the browser's height of a row is not always a whole number of pixels,
 		// and over hundreds of rows the difference would hide the last ones
 		const drawn_rows = [...(grid.rt?.querySelectorAll("tbody tr") || [])].slice(2, 6);
 		const rh = Math.max(grid.row_height || 28, ...drawn_rows.map((tr) => tr.getBoundingClientRect().height));
-		const shown = Math.min(rows, STATEMENT_MAX_ROWS);
+		const shown = rows;
 		const head = Math.max(grid.header_height || 0, 2 * rh);
 		const needed = head + (Math.max(shown, 3) + 1) * rh + (grid.bottom_el?.offsetHeight || foot * rh) + 8;
 		root.style.setProperty("--rv-stmt-h", `${Math.ceil(needed)}px`);

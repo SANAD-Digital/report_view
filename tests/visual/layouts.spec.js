@@ -444,6 +444,53 @@ test("a ledger on a trial layout opens on its reader's columns, the numbers last
 	expect(problems, "console errors/warnings").toEqual([]);
 });
 
+test("a long Statement draws the rows on screen only and scrolls in its sheet to the last row; a short one stands whole in the page", async ({ page }) => {
+	const problems = watch_console(page);
+	await open(page, "report=gl&lang=ar&layout=a&rows=3000");
+	await settle(page);
+	await page.locator('[data-mode="statement"]:visible').first().click();
+	await settle(page);
+	const read = () =>
+		page.evaluate(() => {
+			const rt = document.querySelector("regular-table");
+			const head = rt.querySelector("thead").getBoundingClientRect();
+			const top = document.querySelector(".rv-rt-top .rv-rt-opening")?.getBoundingClientRect();
+			const body = document.querySelector(".rv-body").getBoundingClientRect();
+			return {
+				whole: Boolean(document.querySelector(".rv-stmt-whole")),
+				drawn: rt.querySelectorAll("tbody tr").length,
+				// the opening row right under the titles: no row shows between them
+				gap: top ? Math.round(top.top - head.bottom) : null,
+				on_screen: body.bottom <= window.innerHeight,
+				at_end: rt.scrollTop + rt.clientHeight >= rt.scrollHeight - 2,
+			};
+		});
+	const before = await read();
+	// a statement of 1,200 rows drawn whole stopped the browser (the owner, 2026-11-29)
+	expect(before.whole).toBe(false);
+	expect(before.drawn).toBeLessThan(100);
+	expect(before.gap).toBe(0);
+	expect(before.on_screen).toBe(true);
+	const box = await page.locator("regular-table").boundingBox();
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await page.evaluate(() => {
+		const rt = document.querySelector("regular-table");
+		rt.scrollTop = rt.scrollHeight;
+	});
+	await settle(page);
+	const after = await read();
+	expect(after.drawn).toBeLessThan(100);
+	expect(after.at_end).toBe(true);
+	await shot(page, "statement-long-end");
+
+	await open(page, "report=gl&lang=ar&layout=a");
+	await settle(page);
+	await page.locator('[data-mode="statement"]:visible').first().click();
+	await settle(page);
+	expect((await read()).whole).toBe(true);
+	expect(problems, "console errors/warnings").toEqual([]);
+});
+
 test("the Statement on a phone: the closing balance in a bar, a card per row, a tap opens its details", async ({ page }) => {
 	const problems = watch_console(page);
 	await open(page, "report=gl&lang=ar&layout=a", { width: 390, height: 844 });

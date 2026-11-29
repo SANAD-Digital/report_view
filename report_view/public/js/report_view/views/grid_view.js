@@ -87,6 +87,8 @@ export class GridView extends RtView {
 			pinned: model.pinned.map((d) => d.column.key),
 			cols: model.data.map((d) => [d.column.key, d.band]),
 			density,
+			// the Statement has its own row and title heights (rv_layouts.css): measured anew
+			statement: Boolean(this.parent.closest(".rv-mode-statement")),
 		});
 		this.fmt = fmt;
 		this.session = session;

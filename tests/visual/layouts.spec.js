@@ -547,6 +547,48 @@ test("a long Statement is one sheet the page scrolls, its totals after the last 
 	expect(problems, "console errors/warnings").toEqual([]);
 });
 
+for (const lang of ["en", "ar"]) {
+	test(`Frappe's side panel (${lang}): the report keeps clear of it, every column of the Statement beside it, and takes its width back`, async ({ page }) => {
+		const problems = watch_console(page);
+		await page.setViewportSize({ width: 1720, height: 885 });
+		await open(page, `report=gl&lang=${lang}&layout=c&rows=600`, { width: 1720, height: 885 });
+		await settle(page);
+		await page.locator('[data-mode="statement"]:visible').first().click();
+		await settle(page);
+		// frappe/public/js/frappe/ui/side_panel.js: fixed at the inline end, body.side-panel-open
+		await page.evaluate((rtl) => {
+			const p = document.createElement("div");
+			p.className = "side-panel is-open";
+			p.style.cssText = `position:fixed;top:0;bottom:0;width:${Math.round(innerWidth * 0.46)}px;z-index:1010;${rtl ? "left" : "right"}:0`;
+			document.body.append(p);
+			document.body.classList.add("side-panel-open");
+		}, lang === "ar");
+		const read = () =>
+			page.evaluate(() => {
+				const p = document.querySelector(".side-panel")?.getBoundingClientRect();
+				const sheet = document.querySelector(".rv-body").getBoundingClientRect();
+				const ths = [...document.querySelectorAll("regular-table thead tr:last-child th")];
+				return {
+					clear: !p || sheet.right <= p.left + 1 || sheet.left >= p.right - 1,
+					cut: ths.filter((t) => { const b = t.getBoundingClientRect(); return b.right > sheet.right + 1 || b.left < sheet.left - 1; }).length,
+					columns: ths.length,
+					width: Math.round(sheet.width),
+				};
+			});
+		await expect.poll(async () => (await read()).clear).toBe(true);
+		await expect.poll(async () => (await read()).cut).toBe(0);
+		const beside = await read();
+		expect(beside.columns).toBe(8);
+		await shot(page, `statement-beside-side-panel-${lang}`);
+		await page.evaluate(() => {
+			document.querySelector(".side-panel").remove();
+			document.body.classList.remove("side-panel-open");
+		});
+		await expect.poll(async () => (await read()).width).toBeGreaterThan(beside.width + 100);
+		expect(problems, "console errors/warnings").toEqual([]);
+	});
+}
+
 test("the Statement on a phone: the closing balance in a bar, a card per row, a tap opens its details", async ({ page }) => {
 	const problems = watch_console(page);
 	await open(page, "report=gl&lang=ar&layout=a", { width: 390, height: 844 });

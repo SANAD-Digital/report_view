@@ -56,6 +56,10 @@ const VARIES = new WeakMap();
 // is the reference a row is matched by and is never cut
 const TEXT_MIN = 110;
 const TEXT_FLOOR = { voucher_no: 176 };
+// when even that does not fit (a report beside Frappe's side panel, a narrow window): the text
+// columns go down to this, and a date label to DATE_LABEL_TIGHT; the voucher number keeps its own
+const TEXT_TIGHT = 72;
+const DATE_LABEL_TIGHT = 150;
 
 /**
  * A trial layout shows the numbers first (the critic's review of 2026-11-08: at 1440px the
@@ -69,7 +73,10 @@ function fit_text_columns(columns, room, widths) {
 	if (!flexible.length) return;
 	const fixed = columns.filter((d) => !flexible.includes(d)).reduce((a, d) => a + d.width, 0);
 	const space = room - fixed;
-	const floor = (d) => Math.min(d.width, TEXT_FLOOR[d.column.fieldname] || TEXT_MIN);
+	const floor_of = (min) => (d) => Math.min(d.width, TEXT_FLOOR[d.column.fieldname] || min);
+	// the usual floor, or the tight one when the usual does not fit
+	const usual = flexible.reduce((a, d) => a + floor_of(TEXT_MIN)(d), 0);
+	const floor = floor_of(usual > space ? TEXT_TIGHT : TEXT_MIN);
 	const at = (d, cap) => Math.max(floor(d), Math.min(d.width, cap));
 	const total = (cap) => flexible.reduce((a, d) => a + at(d, cap), 0);
 	if (total(Infinity) <= space) return;
@@ -163,7 +170,7 @@ export class GridRows {
 		// Label column: design width 320px (--lw of a layout), narrower on phones so numbers stay visible.
 		// a layout that caps the label (label_max) gives a date label the width of a date
 		const date_label = label_max < 320 && ["Date", "Datetime"].includes(label.fieldtype);
-		const label_width = widths[label.key] || (date_label ? DATE_LABEL_WIDTH : Math.round(Math.min(label_max, Math.max(170, width * 0.5))));
+		let label_width = widths[label.key] || (date_label ? DATE_LABEL_WIDTH : Math.round(Math.min(label_max, Math.max(170, width * 0.5))));
 
 		const describe = (key) => {
 			const column = by_key.get(key);
@@ -198,7 +205,27 @@ export class GridRows {
 		const all_data = (roomy ? post.data_keys : [...post.pinned_keys, ...post.data_keys]).map(describe);
 		const pinned = all_pinned.filter(keep).map(statement_width);
 		const data = all_data.filter(keep).map(statement_width);
-		if (fit_text) fit_text_columns([...pinned, ...data], width - label_width, widths);
+		if (fit_text) {
+			// a date label gives way too, down to DATE_LABEL_TIGHT, when the columns do not fit
+			if (date_label && !widths[label.key]) {
+				const floors = [...pinned, ...data].reduce((a, d) => a + (d.numeric || widths[d.column.key] ? d.width : Math.min(d.width, TEXT_FLOOR[d.column.fieldname] || TEXT_TIGHT)), 0);
+				const over = label_width + floors - width;
+				if (over > 0) label_width = Math.max(DATE_LABEL_TIGHT, label_width - over);
+			}
+			fit_text_columns([...pinned, ...data], width - label_width, widths);
+			// the Statement still wider than its room (a report beside Frappe's side panel): the
+			// numbers first, the text columns go from the last one, never the voucher number nor
+			// one the user sized; they come back with the room (the owner, 2026-11-30)
+			if (numbers_only) {
+				const fits = () => label_width + [...pinned, ...data].reduce((a, d) => a + d.width, 0) <= width;
+				for (const list of [data, pinned]) {
+					for (let i = list.length - 1; i >= 0 && !fits(); i--) {
+						const d = list[i];
+						if (!d.numeric && !widths[d.column.key] && !(d.column.fieldname in TEXT_FLOOR)) list.splice(i, 1);
+					}
+				}
+			}
+		}
 		// where a summary row's caption may come from: the text columns, shown or not
 		const caption_columns = [...all_pinned, ...all_data].filter((d) => !d.numeric);
 		for (const p of pinned) p.band = null;

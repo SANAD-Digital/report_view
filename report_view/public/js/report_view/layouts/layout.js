@@ -617,10 +617,15 @@ export class TrialLayout {
 		const needed = head + (Math.max(shown, 3) + 1) * rh + (grid.bottom_el?.offsetHeight || foot * rh) + 8;
 		root.style.setProperty("--rv-stmt-h", `${Math.ceil(needed)}px`);
 		this.part_geo = null;
+		// the head measured again: narrower (beside Frappe's side panel) its bars may wrap
+		this.docked_stale = true;
 		// in the next frame, not inside this draw: a draw asked for from within one never
 		// ended on WebKit, and the page stopped following the scroll
 		cancelAnimationFrame(this.follow_frame);
-		this.follow_frame = requestAnimationFrame(() => this.follow_statement());
+		this.follow_frame = requestAnimationFrame(() => {
+			this.follow_statement();
+			this.dock_head();
+		});
 	}
 
 	/**
@@ -690,7 +695,8 @@ export class TrialLayout {
 			this.dock_y = y;
 			return;
 		}
-		if (!this.docked || this.docked.some((el, i) => el !== heads[i])) {
+		if (!this.docked || this.docked_stale || this.docked.some((el, i) => el !== heads[i])) {
+			this.docked_stale = false;
 			for (const el of this.docked || []) el.classList.remove("rv-dock", "rv-dock-last");
 			let at = 0;
 			for (const el of heads) {
@@ -702,6 +708,7 @@ export class TrialLayout {
 			this.docked = heads;
 			this.dock_h = at;
 			this.dock_y = y;
+			if (root.classList.contains("rv-dock-on")) root.style.setProperty("--rv-dock-h", `${at}px`);
 		}
 		const was = this.dock_y ?? y;
 		// a small move (a part drawn, a touch) changes nothing

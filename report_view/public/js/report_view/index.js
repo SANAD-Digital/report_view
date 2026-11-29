@@ -49,6 +49,7 @@ import { icons } from "./components/icons.js";
 import { esc, fmt_int, session_lang, settings_saver, load_bundle } from "./util.js";
 import { ERROR_TITLES } from "./host/error_titles.js";
 import { PagesHost } from "./host/pages_host.js";
+import { SidePanelRoom } from "./components/side_panel_room.js";
 import { ExportFlow } from "./host/export_flow.js";
 import { DebugHooks } from "./host/debug_hooks.js";
 import { make_row_details } from "./host/row_details_host.js";
@@ -161,6 +162,11 @@ export class ReportViewPage {
 			</div>`;
 		this.page.main.get(0).replaceChildren(root);
 		this.root = root;
+		// Frappe's side panel (a link opened beside the page) keeps its room, not over the report
+		this.side_room = new SidePanelRoom(root, () => {
+			// the columns of the table and the Statement fit the width the report has now
+			if (this.report && this.root.isConnected) this.render();
+		});
 		this.$ = (sel) => root.querySelector(sel);
 		if (this.layout === "classic") {
 			this.header = new Header({

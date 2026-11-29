@@ -429,3 +429,12 @@
 .rv-stmt-levels.rv-tree-level label{font-size:11px}
 /* the PDF button carries its letters (icons.pdf): a little wider than an icon */
 :is(.rv-layout-a,.rv-layout-c) .btn.btn-sm.icon-btn[data-action="pdf"],.rv-tb.icon[data-action="pdf"]{width:auto;padding:0 6px}
+/* Frappe's side panel open beside the report (components/side_panel_room.js): the report keeps
+   clear of it, whatever its view (the owner, 2026-11-30: it covered the statement's columns) */
+.rv.rv-beside-panel{padding-inline-end:var(--rv-side-w,0px);transition:padding-inline-end .2s ease}
+/* beside the panel the Statement's sheet takes the room it has: narrower margins; columns that
+   still do not fit scroll sideways (a trackpad, Shift + wheel) */
+:is(.rv-layout-a,.rv-layout-c).rv-mode-statement.rv-beside-panel{--sheet-x:var(--s2)}
+:is(.rv-layout-a,.rv-layout-c).rv-mode-statement.rv-beside-panel .rv-gridwrap{padding-inline:var(--s1)}
+:is(.rv-layout-a,.rv-layout-c).rv-mode-statement.rv-beside-panel regular-table{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){.rv.rv-beside-panel{transition:none}}

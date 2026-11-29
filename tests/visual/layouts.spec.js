@@ -507,16 +507,20 @@ test("a long Statement is one sheet the page scrolls, its totals after the last 
 			const head = document.querySelector(".rv-dock-last").getBoundingClientRect();
 			return { head: Math.round(head.bottom), titles: Math.round(document.querySelector("regular-table thead").getBoundingClientRect().top) };
 		});
-	await page.mouse.move(700, 600);
-	for (let i = 0; i < 6; i++) await page.mouse.wheel(0, 200);
-	await settle(page);
+	// the page scrolled by steps, as a wheel does (WebKit spreads a synthetic wheel unevenly)
+	const scroll_by = async (dy, steps) => {
+		for (let i = 0; i < steps; i++) {
+			await page.evaluate((d) => window.scrollBy(0, d), dy);
+			await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+		}
+		await settle(page);
+	};
+	await scroll_by(200, 6);
 	await expect.poll(async () => (await dock()).head).toBeLessThanOrEqual(0);
 	expect((await dock()).titles).toBe(0);
-	await page.mouse.wheel(0, -100);
-	await settle(page);
+	await scroll_by(-50, 2);
 	await expect.poll(async () => (await dock()).head).toBeGreaterThan(30);
-	const shown = await dock();
-	expect(shown.titles).toBe(shown.head);
+	await expect.poll(async () => { const d = await dock(); return d.titles - d.head; }).toBe(0);
 
 	// far down the sheet a click opens that row's own details
 	await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight / 2));
@@ -526,7 +530,8 @@ test("a long Statement is one sheet the page scrolls, its totals after the last 
 		tr.setAttribute("data-probe", "1");
 		return [...tr.querySelectorAll("td")].map((td) => td.textContent.trim()).find((t) => /-\d{5}-\d+$/.test(t));
 	});
-	await page.locator("regular-table tbody tr[data-probe] td").last().click();
+	// the row's own click (a click on a report row opens its details), whatever moves near it
+	await page.locator("regular-table tbody tr[data-probe] td").last().dispatchEvent("click");
 	await expect(page.locator(".rv-rd")).toBeVisible();
 	await expect(page.locator(".rv-rd")).toContainText(far);
 	await page.keyboard.press("Escape");

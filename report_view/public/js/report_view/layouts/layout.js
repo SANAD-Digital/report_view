@@ -617,7 +617,10 @@ export class TrialLayout {
 		const needed = head + (Math.max(shown, 3) + 1) * rh + (grid.bottom_el?.offsetHeight || foot * rh) + 8;
 		root.style.setProperty("--rv-stmt-h", `${Math.ceil(needed)}px`);
 		this.part_geo = null;
-		this.follow_statement();
+		// in the next frame, not inside this draw: a draw asked for from within one never
+		// ended on WebKit, and the page stopped following the scroll
+		cancelAnimationFrame(this.follow_frame);
+		this.follow_frame = requestAnimationFrame(() => this.follow_statement());
 	}
 
 	/**
@@ -681,7 +684,7 @@ export class TrialLayout {
 			if (this.docked) {
 				for (const el of this.docked) el.classList.remove("rv-dock", "rv-dock-last");
 				this.docked = null;
-				root.classList.remove("rv-dock-on", "rv-dock-away");
+				root.classList.remove("rv-docked", "rv-dock-on", "rv-dock-away");
 				root.style.removeProperty("--rv-dock-h");
 			}
 			this.dock_y = y;
@@ -702,14 +705,27 @@ export class TrialLayout {
 		}
 		const was = this.dock_y ?? y;
 		// a small move (a part drawn, a touch) changes nothing
-		if (Math.abs(y - was) < 6) return;
+		if (Math.abs(y - was) < 6 && y > 2) return;
 		this.dock_y = y;
-		// down: it goes; up: it comes back. At the top of the page it is in its place
-		const past = y > 2;
-		const away = past && y > was;
+		const up = y < was;
+		const docked = root.classList.contains("rv-docked");
+		// in its place near the top: it goes with the page, over nothing. Past it going
+		// down it holds to the screen out of sight; going up it comes back, and stays
+		// until the page is at its top again
+		let dock = docked ? y > 2 && (up || y > this.dock_h) : y > this.dock_h;
+		let away = dock && !up;
+		// it comes back going up: past the head, or on its way to the top
+		if (!dock && docked && up && y > 2) dock = true;
+		if (!dock) away = false;
+		if (dock && !docked) {
+			// held out of sight at once, not slid away from the top of the screen
+			root.classList.add("rv-dock-still");
+			requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("rv-dock-still")));
+		}
+		root.classList.toggle("rv-docked", dock);
 		root.classList.toggle("rv-dock-away", away);
-		root.classList.toggle("rv-dock-on", past && !away);
-		if (past && !away) root.style.setProperty("--rv-dock-h", `${this.dock_h}px`);
+		root.classList.toggle("rv-dock-on", dock && !away);
+		if (dock && !away) root.style.setProperty("--rv-dock-h", `${this.dock_h}px`);
 		else root.style.removeProperty("--rv-dock-h");
 	}
 
@@ -726,11 +742,16 @@ export class TrialLayout {
 
 	draw_part(start, rows) {
 		this.following = true;
-		this.page.grid.draw_part(start, rows, this.stmt_rh || this.page.grid.row_height || 26).finally(() => {
-			this.following = false;
-			// the page may have moved on while the part was drawn
-			if (rows) requestAnimationFrame(() => this.follow_statement());
-		});
+		const drawn = this.page.grid.draw_part(start, rows, this.stmt_rh || this.page.grid.row_height || 26);
+		// a draw that never ends must not stop the page following the scroll for good
+		const late = new Promise((resolve) => setTimeout(resolve, 2000));
+		Promise.race([drawn, late])
+			.catch(() => {})
+			.finally(() => {
+				this.following = false;
+				// the page may have moved on while the part was drawn
+				if (rows) requestAnimationFrame(() => this.follow_statement());
+			});
 	}
 
 	refresh_statement() {

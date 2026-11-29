@@ -368,7 +368,17 @@
 /* the whole statement in the page: the page's own scroll moves it (no wheel by hand), its
    column titles stick to the top of Desk's scroller by CSS, not by a transform each scroll */
 :is(.rv-layout-a,.rv-layout-c).rv-mode-statement.rv-stmt-whole regular-table{overflow:visible !important;overscroll-behavior:auto !important}
-:is(.rv-layout-a,.rv-layout-c).rv-mode-statement.rv-stmt-whole regular-table thead{position:sticky;top:0;z-index:6}
+:is(.rv-layout-a,.rv-layout-c).rv-mode-statement.rv-stmt-whole regular-table thead{position:sticky;top:var(--rv-dock-h,0px);z-index:6;transition:top .2s ease-out}
+/* the browser keeps a row in place when what is over it moves: the part of a long Statement
+   moving (layout.js follow_statement) must not make it move the page */
+:is(.rv-layout-a,.rv-layout-c).rv-mode-statement .rv-gridwrap{overflow-anchor:none}
+/* the page's head on a Statement (layout.js dock_head): it goes up with the page going
+   down, and comes back at the top of the screen as soon as the page goes up (the owner,
+   2026-11-30: quick to reach), the column titles under it */
+:is(.rv-layout-a,.rv-layout-c).rv-mode-statement.rv-stmt-whole .rv-dock{position:sticky;top:var(--dock-top,0px);z-index:8;transition:transform .2s ease-out}
+:is(.rv-layout-a,.rv-layout-c).rv-mode-statement.rv-stmt-whole.rv-dock-away .rv-dock{transform:translateY(calc(-100% - var(--dock-top,0px)))}
+:is(.rv-layout-a,.rv-layout-c).rv-mode-statement.rv-stmt-whole.rv-dock-on .rv-dock-last{box-shadow:var(--shadow-sm,0 1px 2px #0000000f)}
+@media (prefers-reduced-motion:reduce){:is(.rv-layout-a,.rv-layout-c).rv-mode-statement.rv-stmt-whole :is(.rv-dock,regular-table thead){transition:none}}
 :is(.rv-layout-a,.rv-layout-c).rv-mode-statement regular-table thead.rv-stuck{position:relative;z-index:6;box-shadow:var(--shadow,0 2px 4px #00000014)}
 /* A: a state of the report stands under the table's tools, which stay */
 .rv-layout-a .rv-stateov{inset-block-start:37px}

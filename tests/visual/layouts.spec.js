@@ -500,6 +500,24 @@ test("a long Statement is one sheet the page scrolls, its totals after the last 
 	await settle(page);
 	expect(await place(voucher)).toBe(before);
 
+	// the page's head goes with the page going down, and comes back at the top of the
+	// screen as soon as it goes up, the column titles under it (the owner, 2026-11-30)
+	const dock = () =>
+		page.evaluate(() => {
+			const head = document.querySelector(".rv-dock-last").getBoundingClientRect();
+			return { head: Math.round(head.bottom), titles: Math.round(document.querySelector("regular-table thead").getBoundingClientRect().top) };
+		});
+	await page.mouse.move(700, 600);
+	for (let i = 0; i < 6; i++) await page.mouse.wheel(0, 200);
+	await settle(page);
+	await expect.poll(async () => (await dock()).head).toBeLessThanOrEqual(0);
+	expect((await dock()).titles).toBe(0);
+	await page.mouse.wheel(0, -100);
+	await settle(page);
+	await expect.poll(async () => (await dock()).head).toBeGreaterThan(30);
+	const shown = await dock();
+	expect(shown.titles).toBe(shown.head);
+
 	// far down the sheet a click opens that row's own details
 	await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight / 2));
 	await settle(page);

@@ -251,7 +251,8 @@ export class GridView extends RtView {
 		if (rows && rows !== was) rt.style.height = `${Math.ceil(this.header_height + (rows + 1) * rh)}px`;
 		await rt.draw();
 		if (this.rt !== rt) return;
-		// moved with the rows it now holds, in the same frame: nothing is seen out of place
+		// moved with the rows it now holds, in the same frame: nothing is seen out of place.
+		// Its place, not a transform: the column titles stick to the screen by its box
 		rt.style.top = rows ? `${this.part_start * rh}px` : "";
 		rt.style.bottom = rows ? "auto" : "";
 		if (!rows) rt.style.height = "";

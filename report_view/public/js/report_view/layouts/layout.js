@@ -126,10 +126,18 @@ export class TrialLayout {
 			pending = requestAnimationFrame(() => {
 				pending = 0;
 				this.follow_statement();
+				this.dock_head();
 			});
 		};
 		(scroller || window).addEventListener("scroll", follow, { passive: true });
-		window.addEventListener("resize", follow, { passive: true });
+		window.addEventListener(
+			"resize",
+			() => {
+				this.part_geo = null;
+				follow();
+			},
+			{ passive: true }
+		);
 		this.more_items = this.kind === "c";
 		// the row of filters under the column titles (not in the mockup): off until asked for
 		this.filter_row = false;
@@ -572,6 +580,7 @@ export class TrialLayout {
 		const root = page.root;
 		if (page.state?.mode !== "statement") {
 			root.classList.remove("rv-stmt-sized", "rv-stmt-whole");
+			this.dock_head();
 			return;
 		}
 		// a long Statement drawing its next part (follow_statement): the sheet's size is the
@@ -607,6 +616,7 @@ export class TrialLayout {
 		const head = Math.max(grid.header_height || 0, 2 * rh);
 		const needed = head + (Math.max(shown, 3) + 1) * rh + (grid.bottom_el?.offsetHeight || foot * rh) + 8;
 		root.style.setProperty("--rv-stmt-h", `${Math.ceil(needed)}px`);
+		this.part_geo = null;
 		this.follow_statement();
 	}
 
@@ -628,13 +638,23 @@ export class TrialLayout {
 		}
 		const rh = this.stmt_rh || grid.row_height || 26;
 		const scroller = page.root.closest(".main-section");
-		const view_top = scroller ? scroller.getBoundingClientRect().top : 0;
-		const view_h = scroller ? scroller.clientHeight : window.innerHeight;
+		const scrolled = () => (scroller ? scroller.scrollTop : window.scrollY);
+		// where the sheet's rows start in the page, measured once per draw of the sheet
+		// (fit_statement) or size of the window: measuring it on each scroll laid the
+		// page out again every frame, and the scroll shook (the owner, 2026-11-30)
+		if (!this.part_geo) {
+			const view_top = scroller ? scroller.getBoundingClientRect().top : 0;
+			const body_top = rt.parentElement.getBoundingClientRect().top + (grid.header_height || 0);
+			this.part_geo = {
+				origin: body_top - view_top + scrolled(),
+				view_h: scroller ? scroller.clientHeight : window.innerHeight,
+			};
+		}
+		const { origin, view_h } = this.part_geo;
 		const screen = Math.max(10, Math.ceil(view_h / rh));
 		const part = Math.min(rows, screen * STATEMENT_PART_SCREENS);
 		// the row at the top of the screen, counted from the sheet's first row
-		const body_top = rt.parentElement.getBoundingClientRect().top + (grid.header_height || 0);
-		const first = Math.max(0, Math.floor((view_top - body_top) / rh));
+		const first = Math.max(0, Math.floor((scrolled() - origin) / rh));
 		const start = grid.part_start || 0;
 		const inside = grid.part_rows === part && (start === 0 || first >= start + screen / 2) && (start + part >= rows || first + screen <= start + part - screen / 2);
 		if (inside) return;
@@ -643,6 +663,65 @@ export class TrialLayout {
 		const down = !grid.part_rows || first >= start;
 		const next = down ? first - half : first + screen + half - part;
 		this.draw_part(Math.max(0, Math.min(rows - part, next)), part);
+	}
+
+	/**
+	 * The page's head on a whole Statement: it goes up with the page going down, and comes
+	 * back at the top of the screen as soon as the page goes up, its filters and views at
+	 * hand; the column titles stand under it (rv_layouts.css .rv-dock, --rv-dock-h).
+	 */
+	dock_head() {
+		const page = this.page;
+		const root = page.root;
+		const scroller = root.closest(".main-section");
+		const y = scroller ? scroller.scrollTop : window.scrollY;
+		const on = page.state?.mode === "statement" && root.classList.contains("rv-stmt-whole");
+		const heads = on ? this.dock_heads() : [];
+		if (!heads.length) {
+			if (this.docked) {
+				for (const el of this.docked) el.classList.remove("rv-dock", "rv-dock-last");
+				this.docked = null;
+				root.classList.remove("rv-dock-on", "rv-dock-away");
+				root.style.removeProperty("--rv-dock-h");
+			}
+			this.dock_y = y;
+			return;
+		}
+		if (!this.docked || this.docked.some((el, i) => el !== heads[i])) {
+			for (const el of this.docked || []) el.classList.remove("rv-dock", "rv-dock-last");
+			let at = 0;
+			for (const el of heads) {
+				el.classList.add("rv-dock");
+				el.classList.toggle("rv-dock-last", el === heads[heads.length - 1]);
+				el.style.setProperty("--dock-top", `${at}px`);
+				at += el.offsetHeight;
+			}
+			this.docked = heads;
+			this.dock_h = at;
+			this.dock_y = y;
+		}
+		const was = this.dock_y ?? y;
+		// a small move (a part drawn, a touch) changes nothing
+		if (Math.abs(y - was) < 6) return;
+		this.dock_y = y;
+		// down: it goes; up: it comes back. At the top of the page it is in its place
+		const past = y > 2;
+		const away = past && y > was;
+		root.classList.toggle("rv-dock-away", away);
+		root.classList.toggle("rv-dock-on", past && !away);
+		if (past && !away) root.style.setProperty("--rv-dock-h", `${this.dock_h}px`);
+		else root.style.removeProperty("--rv-dock-h");
+	}
+
+	/** The page's head over the Statement: what stands before the table, shown. */
+	dock_heads() {
+		const shell = this.page.root.querySelector(".rv-shell");
+		const heads = [];
+		for (const el of shell?.children || []) {
+			if (el.classList.contains("rv-gridwrap")) break;
+			if (el.offsetHeight) heads.push(el);
+		}
+		return heads;
 	}
 
 	draw_part(start, rows) {

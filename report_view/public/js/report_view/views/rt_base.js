@@ -95,9 +95,21 @@ export class RtView {
 
 	// ------------------------------------------------------------ mount / unmount
 
+	/**
+	 * regular-table's meta of a cell, its row counted in the whole body: a whole Statement
+	 * draws a part of its rows (grid_view.js draw_part), and the table counts from that part.
+	 */
+	meta_of(el) {
+		const meta = this.rt?.getMeta(el);
+		return meta && meta.y !== undefined && this.part_start ? { ...meta, y: meta.y + this.part_start } : meta;
+	}
+
 	mount(signature) {
 		this.unmount();
 		this.signature = signature;
+		// a new table draws its body from the first row (draw_part sets a part)
+		this.part_start = 0;
+		this.part_rows = null;
 		const host = document.createElement("div");
 		host.className = this.host_class;
 		host.innerHTML = this.host_markup();

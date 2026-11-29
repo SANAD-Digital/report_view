@@ -169,8 +169,12 @@ export class GridView extends RtView {
 		const m = this.model;
 		const layout = this.layout;
 		if (!cur || !m || !layout) return this.empty_response();
+		// a whole Statement draws a part of its rows (draw_part): the table asks from 0
+		const size = layout.size || 0;
+		const part = this.part_rows ? Math.min(this.part_rows, size) : 0;
+		const start = part ? Math.min(this.part_start, size - part) : 0;
 		const base = {
-			num_rows: layout.size ? layout.size - this.row_trim : 0,
+			num_rows: part || (size ? size - this.row_trim : 0),
 			num_columns: m.data.length,
 			row_height: this.row_height,
 			num_row_headers: m.heads,
@@ -182,6 +186,10 @@ export class GridView extends RtView {
 		const end = Math.min(x1, m.data.length);
 		// The size request of regular-table (0, 0, 0, 0) needs the dimensions only.
 		if (end <= x0 && y1 <= y0) return { ...base, data: [], row_headers: [], column_headers: [] };
+		if (part) {
+			y0 += start;
+			y1 = Math.min(y1 + start, start + part - 1);
+		}
 		const rows = Math.max(0, Math.min(y1 + 1, layout.size) - y0);
 
 		let plan = null;
@@ -223,6 +231,32 @@ export class GridView extends RtView {
 		};
 	}
 
+	/**
+	 * A whole Statement stands in the page at the height of all its rows, its totals after the
+	 * last one, and the page's scroll moves it (ADR-026). Drawing every row of a long one
+	 * stopped the browser (the owner, 2026-11-29): the table draws a part of them, at the
+	 * place those rows have in the sheet, and the part moves as the page scrolls
+	 * (layouts/layout.js follow_statement). Each row keeps its place on the page.
+	 * @param {number} start the first row of the part
+	 * @param {number|null} rows the rows of the part (null: every row, the table as it was)
+	 * @param {number} rh the height of a drawn row
+	 */
+	async draw_part(start, rows, rh) {
+		const rt = this.rt;
+		if (!rt) return;
+		const was = this.part_rows;
+		this.part_start = rows ? start : 0;
+		this.part_rows = rows || null;
+		// the table asks for the rows its own height holds: the part's
+		if (rows && rows !== was) rt.style.height = `${Math.ceil(this.header_height + (rows + 1) * rh)}px`;
+		await rt.draw();
+		if (this.rt !== rt) return;
+		// moved with the rows it now holds, in the same frame: nothing is seen out of place
+		rt.style.top = rows ? `${this.part_start * rh}px` : "";
+		rt.style.bottom = rows ? "auto" : "";
+		if (!rows) rt.style.height = "";
+	}
+
 	/** A window of records, kept with the key and epoch it was read for. */
 	async read_records(cur, key, plan, layout) {
 		const recs = await this.rows.read_records(cur, plan, layout);
@@ -232,7 +266,7 @@ export class GridView extends RtView {
 	// ------------------------------------------------------------ interaction
 
 	record_at(cell) {
-		const meta = cell && this.rt.getMeta(cell);
+		const meta = cell && this.meta_of(cell);
 		const win = meta && this.windows.find((w) => w.epoch === this.epoch && w.recs.has(meta.y));
 		return win ? { y: meta.y, rec: win.recs.get(meta.y) } : null;
 	}
@@ -289,7 +323,7 @@ export class GridView extends RtView {
 		this.refocus = null;
 		if (y === null || y === undefined || !this.rt) return;
 		for (const th of this.rt.querySelectorAll("tbody tr > th:first-child")) {
-			if (this.rt.getMeta(th)?.y !== y) continue;
+			if (this.meta_of(th)?.y !== y) continue;
 			th.querySelector(".rv-caret")?.focus();
 			return;
 		}
@@ -377,7 +411,7 @@ export class GridView extends RtView {
 		const rt = this.rt;
 		if (!rt) return;
 		for (const tr of rt.querySelectorAll("tbody tr")) {
-			const meta = tr.firstElementChild && rt.getMeta(tr.firstElementChild);
+			const meta = tr.firstElementChild && this.meta_of(tr.firstElementChild);
 			tr.classList.toggle("rv-open", y !== null && meta?.y === y);
 		}
 		if (y === null) return;
@@ -393,7 +427,7 @@ export class GridView extends RtView {
 		const rt = this.rt;
 		if (!rt) return false;
 		for (const th of rt.querySelectorAll("tbody tr > th:first-child")) {
-			if (rt.getMeta(th)?.y !== y) continue;
+			if (this.meta_of(th)?.y !== y) continue;
 			const button = th.querySelector(".rv-rd-btn");
 			if (!button) return false;
 			button.focus({ preventScroll: true });
@@ -406,7 +440,7 @@ export class GridView extends RtView {
 
 	// The column a header cell stands for: {size_key, column description or null for the label}.
 	resize_target(th) {
-		const meta = th && this.rt.getMeta(th);
+		const meta = th && this.meta_of(th);
 		const m = this.model;
 		if (!meta || !m || meta.column_header_y !== m.levels - 1) return null;
 		if (meta.type === "corner") {
@@ -445,7 +479,7 @@ export class GridView extends RtView {
 		const shown = [];
 		const leaves = [];
 		for (const th of rt.querySelectorAll("thead th")) {
-			const meta = rt.getMeta(th);
+			const meta = this.meta_of(th);
 			if (!meta) continue;
 			const y = meta.column_header_y;
 			const leaf = y === m.levels - 1;
@@ -482,13 +516,13 @@ export class GridView extends RtView {
 
 		// The window that was drawn: the one that starts at the first row on screen.
 		const trs = rt.querySelectorAll("tbody tr");
-		const first = trs.length ? rt.getMeta(trs[0].firstElementChild) : null;
+		const first = trs.length ? this.meta_of(trs[0].firstElementChild) : null;
 		const win = first ? this.windows.find((w) => w.epoch === this.epoch && w.y0 === first.y) : null;
 		if (win) {
 			for (let i = 0; i < trs.length; i++) {
 				const tr = trs[i];
 				const lead = tr.firstElementChild;
-				const meta = lead && rt.getMeta(lead);
+				const meta = lead && this.meta_of(lead);
 				const rec = meta && meta.y === win.y0 + i ? win.recs.get(meta.y) : null;
 				if (!rec) {
 					// regular-table keeps a spare row below the last one at the end of the scroll.
@@ -498,7 +532,7 @@ export class GridView extends RtView {
 				tr.className = meta.y === this.detail_y ? `${this.row_class(rec)} rv-open` : this.row_class(rec);
 				const stamp = `${this.epoch}:${meta.y}`;
 				for (let cell = lead; cell; cell = cell.nextElementSibling) {
-					const cm = cell === lead ? meta : rt.getMeta(cell);
+					const cm = cell === lead ? meta : this.meta_of(cell);
 					if (!cm) continue;
 					const head = cell.tagName === "TH" ? cm.row_header_x || 0 : -1;
 					const cell_stamp = `${stamp}:${head >= 0 ? `h${head}` : cm.x}`;

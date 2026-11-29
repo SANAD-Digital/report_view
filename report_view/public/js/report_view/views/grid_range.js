@@ -75,7 +75,7 @@ export class GridRange {
 		const cell = el?.closest?.("td,th");
 		const rt = this.rt;
 		if (!cell || !rt?.contains(cell) || !cell.closest("tbody")) return null;
-		const meta = rt.getMeta(cell);
+		const meta = this.meta_of(cell);
 		if (!meta || meta.y === undefined) return null;
 		const c = cell.tagName === "TH" ? meta.row_header_x || 0 : this.model.heads + meta.x;
 		return { y: meta.y, c, cell };
@@ -270,7 +270,7 @@ export class GridRange {
 		const heads = this.model.heads;
 		for (const tr of rt.querySelectorAll("tbody tr")) {
 			const lead = tr.firstElementChild;
-			const meta = lead && rt.getMeta(lead);
+			const meta = lead && this.meta_of(lead);
 			const y = meta?.y;
 			const row_in = r && y !== undefined && y >= r.y0 && y <= r.y1;
 			for (let cell = lead; cell; cell = cell.nextElementSibling) {
@@ -278,7 +278,7 @@ export class GridRange {
 					if (cell.classList.contains("rv-sel")) for (const k of SEL_CLASSES) cell.classList.remove(k);
 					continue;
 				}
-				const cm = cell === lead ? meta : rt.getMeta(cell);
+				const cm = cell === lead ? meta : this.meta_of(cell);
 				if (!cm) continue;
 				const c = cell.tagName === "TH" ? cm.row_header_x || 0 : heads + cm.x;
 				const on = in_rect(r, y, c);
@@ -475,7 +475,7 @@ export class GridRange {
 		const c = this.range_keys().indexOf(focus.key);
 		let box = null;
 		for (const tr of this.rt.querySelectorAll("tbody tr")) {
-			if (this.rt.getMeta(tr.firstElementChild)?.y !== focus.y) continue;
+			if (this.meta_of(tr.firstElementChild)?.y !== focus.y) continue;
 			for (const cell of tr.children) {
 				const at = this.cell_of(cell);
 				if (at && at.c === c) box = cell.getBoundingClientRect();

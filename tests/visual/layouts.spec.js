@@ -444,7 +444,7 @@ test("a ledger on a trial layout opens on its reader's columns, the numbers last
 	expect(problems, "console errors/warnings").toEqual([]);
 });
 
-test("a long Statement draws the rows on screen only and scrolls in its sheet to the last row; a short one stands whole in the page", async ({ page }) => {
+test("a long Statement is one sheet the page scrolls, its totals after the last row, the rows near the screen only drawn", async ({ page }) => {
 	const problems = watch_console(page);
 	await open(page, "report=gl&lang=ar&layout=a&rows=3000");
 	await settle(page);
@@ -453,41 +453,74 @@ test("a long Statement draws the rows on screen only and scrolls in its sheet to
 	const read = () =>
 		page.evaluate(() => {
 			const rt = document.querySelector("regular-table");
-			const head = rt.querySelector("thead").getBoundingClientRect();
+			const rows = [...rt.querySelectorAll("tbody tr")];
+			const last = rows[rows.length - 1].getBoundingClientRect();
+			const foot = document.querySelector(".rv-rt-bottom").getBoundingClientRect();
 			const top = document.querySelector(".rv-rt-top .rv-rt-opening")?.getBoundingClientRect();
-			const body = document.querySelector(".rv-body").getBoundingClientRect();
+			const head = rt.querySelector("thead").getBoundingClientRect();
 			return {
 				whole: Boolean(document.querySelector(".rv-stmt-whole")),
-				drawn: rt.querySelectorAll("tbody tr").length,
-				// the opening row right under the titles: no row shows between them
+				// the sheet has no scroll of its own: the page's is the only one
+				own_scroll: rt.scrollHeight > rt.clientHeight + 2 && getComputedStyle(rt).overflowY !== "visible",
+				status: Boolean(document.querySelector(".rv-status")?.offsetParent),
+				drawn: rows.length,
+				foot_top: foot.top,
+				last_bottom: last.bottom,
 				gap: top ? Math.round(top.top - head.bottom) : null,
-				on_screen: body.bottom <= window.innerHeight,
-				at_end: rt.scrollTop + rt.clientHeight >= rt.scrollHeight - 2,
+				view: window.innerHeight,
 			};
 		});
-	const before = await read();
+	const first = await read();
+	expect(first.whole).toBe(true);
+	expect(first.own_scroll).toBe(false);
+	// nothing under the sheet but the page (the owner, 2026-11-29)
+	expect(first.status).toBe(false);
 	// a statement of 1,200 rows drawn whole stopped the browser (the owner, 2026-11-29)
-	expect(before.whole).toBe(false);
-	expect(before.drawn).toBeLessThan(100);
-	expect(before.gap).toBe(0);
-	expect(before.on_screen).toBe(true);
-	const box = await page.locator("regular-table").boundingBox();
-	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-	await page.evaluate(() => {
-		const rt = document.querySelector("regular-table");
-		rt.scrollTop = rt.scrollHeight;
-	});
-	await settle(page);
-	const after = await read();
-	expect(after.drawn).toBeLessThan(100);
-	expect(after.at_end).toBe(true);
-	await shot(page, "statement-long-end");
+	expect(first.drawn).toBeLessThan(150);
+	// the totals are not held on the screen: they come after the last row
+	expect(first.foot_top).toBeGreaterThan(first.view);
+	expect(first.gap).toBe(0);
 
-	await open(page, "report=gl&lang=ar&layout=a");
+	// a row keeps its place on the page when the part drawn moves
+	const place = (voucher) =>
+		page.evaluate((v) => {
+			const tr = [...document.querySelectorAll("regular-table tbody tr")].find((r) => r.textContent.includes(v));
+			return tr ? Math.round(tr.getBoundingClientRect().top + document.scrollingElement.scrollTop) : null;
+		}, voucher);
+	await page.evaluate(() => window.scrollTo(0, 40 * 26));
 	await settle(page);
-	await page.locator('[data-mode="statement"]:visible').first().click();
+	const voucher = await page.evaluate(() => {
+		const tr = [...document.querySelectorAll("regular-table tbody tr")].find((r) => r.getBoundingClientRect().top > 400);
+		return [...tr.querySelectorAll("td")].map((td) => td.textContent.trim()).find((t) => /-\d{5}-\d+$/.test(t));
+	});
+	const before = await place(voucher);
+	await page.evaluate(() => window.scrollBy(0, 600));
 	await settle(page);
-	expect((await read()).whole).toBe(true);
+	await page.evaluate(() => window.scrollBy(0, -600));
+	await settle(page);
+	expect(await place(voucher)).toBe(before);
+
+	// far down the sheet a click opens that row's own details
+	await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight / 2));
+	await settle(page);
+	const far = await page.evaluate(() => {
+		const tr = [...document.querySelectorAll("regular-table tbody tr")].find((r) => r.getBoundingClientRect().top > 300 && r.querySelector(".rv-rd-btn"));
+		tr.setAttribute("data-probe", "1");
+		return [...tr.querySelectorAll("td")].map((td) => td.textContent.trim()).find((t) => /-\d{5}-\d+$/.test(t));
+	});
+	await page.locator("regular-table tbody tr[data-probe] td").last().click();
+	await expect(page.locator(".rv-rd")).toBeVisible();
+	await expect(page.locator(".rv-rd")).toContainText(far);
+	await page.keyboard.press("Escape");
+
+	// at the end of the page: the last row, then the totals under it
+	await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
+	await settle(page);
+	const end = await read();
+	expect(end.drawn).toBeLessThan(150);
+	expect(end.foot_top).toBeGreaterThanOrEqual(end.last_bottom - 1);
+	expect(end.foot_top).toBeLessThan(end.view);
+	await shot(page, "statement-long-end");
 	expect(problems, "console errors/warnings").toEqual([]);
 });
 

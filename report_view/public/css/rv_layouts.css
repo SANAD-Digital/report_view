@@ -44,6 +44,8 @@
 :is(.rv-layout-a,.rv-layout-c) .rv-gp-lbl{font-size:var(--t12)}
 :is(.rv-layout-a,.rv-layout-c) .rv-status-hint{display:none}
 :is(.rv-layout-a,.rv-layout-c).rv-mode-pages .rv-status{display:none}
+/* the Statement is a sheet: nothing under it but the page (the owner, 2026-11-29: «Last updated» took room for nothing) */
+:is(.rv-layout-a,.rv-layout-c).rv-mode-statement .rv-status{display:none}
 
 /* Frappe's small buttons inside the layouts' bars: one height, Frappe's radius */
 :is(.rv-layout-a,.rv-layout-c) .btn.btn-sm{height:var(--h28);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}

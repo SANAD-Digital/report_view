@@ -23,10 +23,12 @@ import { esc, fmt_int } from "../util.js";
 import { TreeLevel } from "../components/tree_level.js";
 
 export const LAYOUTS = ["a", "c"];
-// the rows a Statement draws at their full height, every row in the page; a longer one is
-// as tall as the screen and scrolls itself, the table drawing only the rows on screen (a
-// statement of 1,200 rows drawn whole stopped the browser: the owner, 2026-11-29)
-const STATEMENT_WHOLE_ROWS = 200;
+// a Statement is one sheet in the page, every row on it and its totals after the last one;
+// beyond these rows the table draws only the part near the screen (a statement of 1,200 rows
+// drawn whole stopped the browser: the owner, 2026-11-29)
+const STATEMENT_ALL_ROWS = 200;
+// the part drawn: the screens of rows over, on and under the one seen
+const STATEMENT_PART_SCREENS = 3;
 // the cards of the Statement on a phone
 const CARD_ROWS = 500;
 // a ledger's default columns: what tells a row apart, then the numbers
@@ -115,7 +117,19 @@ export class TrialLayout {
 			this.paint_cards();
 		};
 		// the sheet scrolls with the page: its column titles stay on screen
-		page.root.closest(".main-section")?.addEventListener("scroll", () => this.stick_titles(), { passive: true });
+		const scroller = page.root.closest(".main-section");
+		scroller?.addEventListener("scroll", () => this.stick_titles(), { passive: true });
+		// a long Statement: the part of its rows drawn follows the page (follow_statement)
+		let pending = 0;
+		const follow = () => {
+			if (pending) return;
+			pending = requestAnimationFrame(() => {
+				pending = 0;
+				this.follow_statement();
+			});
+		};
+		(scroller || window).addEventListener("scroll", follow, { passive: true });
+		window.addEventListener("resize", follow, { passive: true });
 		this.more_items = this.kind === "c";
 		// the row of filters under the column titles (not in the mockup): off until asked for
 		this.filter_row = false;
@@ -560,11 +574,13 @@ export class TrialLayout {
 			root.classList.remove("rv-stmt-sized", "rv-stmt-whole");
 			return;
 		}
+		// a long Statement drawing its next part (follow_statement): the sheet's size is the
+		// same, and measuring it again after each part made the scroll heavy
+		if (this.following) return;
 		const grid = page.grid;
 		// the whole statement stands in the page (rv_layouts.css): the browser scrolls it with
-		// the page, smoothly, and its column titles stick by CSS; a long one scrolls itself
-		const whole = (grid.body_rows || 0) <= STATEMENT_WHOLE_ROWS;
-		root.classList.toggle("rv-stmt-whole", whole);
+		// the page, smoothly, and its column titles stick by CSS
+		root.classList.add("rv-stmt-whole");
 		const widths = grid.model ? grid.size_widths() : [];
 		if (!widths.length) return;
 		// the widths of the model, or what the table drew when its cells made a column wider
@@ -579,20 +595,6 @@ export class TrialLayout {
 		} else {
 			root.classList.add("rv-stmt-sized");
 		}
-		if (!whole) {
-			// the whole sheet on the screen, its head and totals too, the page at its top: the
-			// table draws the rows that fit and the next ones as it scrolls (vh follows a
-			// resized window)
-			const scroller = root.closest(".main-section") || document.scrollingElement;
-			const page_scroll = scroller === document.scrollingElement;
-			const view_top = page_scroll ? 0 : scroller.getBoundingClientRect().top;
-			const view_h = page_scroll ? window.innerHeight : scroller.clientHeight;
-			const body = root.querySelector(".rv-body");
-			const top = body ? body.getBoundingClientRect().top - view_top + scroller.scrollTop : 0;
-			const room = Math.round(window.innerHeight - (view_h - top - 24));
-			root.style.setProperty("--rv-stmt-h", `max(360px, calc(100vh - ${room}px))`);
-			return;
-		}
 		const rows = grid.body_rows || 0;
 		const foot = 2;
 		// every row on the sheet, the totals after them, no scroll bar of its own
@@ -600,10 +602,56 @@ export class TrialLayout {
 		// and over hundreds of rows the difference would hide the last ones
 		const drawn_rows = [...(grid.rt?.querySelectorAll("tbody tr") || [])].slice(2, 6);
 		const rh = Math.max(grid.row_height || 28, ...drawn_rows.map((tr) => tr.getBoundingClientRect().height));
+		this.stmt_rh = rh;
 		const shown = rows;
 		const head = Math.max(grid.header_height || 0, 2 * rh);
 		const needed = head + (Math.max(shown, 3) + 1) * rh + (grid.bottom_el?.offsetHeight || foot * rh) + 8;
 		root.style.setProperty("--rv-stmt-h", `${Math.ceil(needed)}px`);
+		this.follow_statement();
+	}
+
+	/**
+	 * A long Statement (more than STATEMENT_ALL_ROWS): the table draws the rows over, on and
+	 * under the screen, at their place in the sheet (grid_view.js draw_part), and draws the
+	 * next part when the page brings its edge near. A shorter one, or another view, draws all.
+	 */
+	follow_statement() {
+		const page = this.page;
+		const grid = page.grid;
+		const rt = grid?.rt;
+		if (!rt || this.following) return;
+		const rows = grid.body_rows || 0;
+		const long = page.state?.mode === "statement" && page.root.classList.contains("rv-stmt-whole") && rows > STATEMENT_ALL_ROWS;
+		if (!long) {
+			if (grid.part_rows) this.draw_part(0, null);
+			return;
+		}
+		const rh = this.stmt_rh || grid.row_height || 26;
+		const scroller = page.root.closest(".main-section");
+		const view_top = scroller ? scroller.getBoundingClientRect().top : 0;
+		const view_h = scroller ? scroller.clientHeight : window.innerHeight;
+		const screen = Math.max(10, Math.ceil(view_h / rh));
+		const part = Math.min(rows, screen * STATEMENT_PART_SCREENS);
+		// the row at the top of the screen, counted from the sheet's first row
+		const body_top = rt.parentElement.getBoundingClientRect().top + (grid.header_height || 0);
+		const first = Math.max(0, Math.floor((view_top - body_top) / rh));
+		const start = grid.part_start || 0;
+		const inside = grid.part_rows === part && (start === 0 || first >= start + screen / 2) && (start + part >= rows || first + screen <= start + part - screen / 2);
+		if (inside) return;
+		// the part leans the way the page goes: half a screen behind, the rest ahead
+		const half = Math.ceil(screen / 2);
+		const down = !grid.part_rows || first >= start;
+		const next = down ? first - half : first + screen + half - part;
+		this.draw_part(Math.max(0, Math.min(rows - part, next)), part);
+	}
+
+	draw_part(start, rows) {
+		this.following = true;
+		this.page.grid.draw_part(start, rows, this.stmt_rh || this.page.grid.row_height || 26).finally(() => {
+			this.following = false;
+			// the page may have moved on while the part was drawn
+			if (rows) requestAnimationFrame(() => this.follow_statement());
+		});
 	}
 
 	refresh_statement() {
